@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-app
+  namespace: sample-app
+  labels:
+    app: sample-app
+spec:
+  # ClusterIP is correct here, not a LoadBalancer/NodePort Service - the ALB
+  # Ingress below targets pod IPs directly (target-type: ip), so this Service
+  # only needs to exist for the Ingress controller to resolve endpoints from.
+  type: ClusterIP
+  selector:
+    app: sample-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

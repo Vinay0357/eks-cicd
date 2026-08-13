@@ -1,0 +1,62 @@
+# CodeBuild project #1 in the pipeline: "Build" stage.
+# Runs unit tests, builds the Docker image, tags it with the short commit SHA
+# (never "latest" as the deployable tag - that's untraceable), and pushes it to ECR.
+#
+# Required env vars on the CodeBuild project (set in infra/codebuild.tf, not here):
+#   ECR_REPO_URI        - e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com/sample-app
+#   AWS_DEFAULT_REGION   - set automatically by CodeBuild
+#
+# Output artifact (consumed by buildspec-deploy.yml as a secondary source):
+#   image-uri.txt   - the exact ECR image URI:tag that was just pushed
+
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+
+  pre_build:
+    commands:
+      - echo "Installing test dependencies..."
+      - pip install -r app/requirements-dev.txt
+      - echo "Running unit tests..."
+      - pytest app/tests/ -v
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REPO_URI"
+      - |
+        RAW_SHA="${CODEBUILD_RESOLVED_SOURCE_VERSION:-}"
+        if [ -n "$RAW_SHA" ] && [ "$RAW_SHA" != "latest" ]; then
+          export IMAGE_TAG="$(echo "$RAW_SHA" | cut -c1-8)"
+        else
+          export IMAGE_TAG="build-${CODEBUILD_BUILD_NUMBER}"
+        fi
+        echo "IMAGE_TAG=$IMAGE_TAG"
+      - export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  build:
+    commands:
+      - echo "Building Docker image $ECR_REPO_URI:$IMAGE_TAG ..."
+      - >
+        docker build
+        --build-arg APP_VERSION="$IMAGE_TAG"
+        --build-arg BUILD_TIME="$BUILD_TIME"
+        -t "$ECR_REPO_URI:$IMAGE_TAG"
+        app/
+
+  post_build:
+    commands:
+      # Only the commit-sha tag is pushed - no mutable ":latest". The ECR repo
+      # is IMMUTABLE (see infra/ecr.tf), and nothing downstream reads ":latest"
+      # anyway (buildspec-deploy.yml always deploys the exact tag below).
+      - echo "Pushing image to ECR..."
+      - docker push "$ECR_REPO_URI:$IMAGE_TAG"
+      - echo -n "$ECR_REPO_URI:$IMAGE_TAG" > image-uri.txt
+      - echo "Image pushed: $(cat image-uri.txt)"
+
+artifacts:
+  files:
+    - image-uri.txt

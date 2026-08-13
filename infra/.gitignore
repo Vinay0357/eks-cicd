@@ -1,0 +1,10 @@
+.terraform/
+# .terraform.lock.hcl is intentionally NOT ignored - commit it, like package-lock.json,
+# so everyone (and CI) resolves the exact same provider versions.
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.tfplan
+crash.log
+override.tf
+override.tf.json

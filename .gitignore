@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.vscode/
+.idea/
+
+# Terraform specifics also live in infra/.gitignore (state, .terraform/, tfvars) -
+# duplicated here too in case someone runs terraform from a different cwd.
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/terraform.tfvars

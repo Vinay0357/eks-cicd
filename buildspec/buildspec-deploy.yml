@@ -1,0 +1,70 @@
+# CodeBuild project #2 in the pipeline: "Deploy" stage.
+#
+# AWS CodeDeploy does NOT support EKS as a deployment target (it only supports
+# EC2/on-premises, Lambda, and ECS) - so this stage IS the deploy step, running
+# kubectl directly against the cluster. This is the standard AWS-documented
+# pattern for EKS + CodePipeline, not a workaround.
+#
+# This action takes TWO input artifacts in CodePipeline:
+#   primary:    SourceOutput   (the GitHub repo checkout - gives us k8s/*.yaml)
+#   secondary:  BuildOutput    (from buildspec-build.yml - gives us image-uri.txt)
+# CodeBuild exposes the secondary source at $CODEBUILD_SRC_DIR_BuildOutput.
+#
+# Required env vars on the CodeBuild project (set in infra/codebuild.tf):
+#   EKS_CLUSTER_NAME     - the cluster to deploy into
+#   AWS_DEFAULT_REGION    - set automatically by CodeBuild
+#   K8S_NAMESPACE        - namespace the app lives in (created by Terraform, not here)
+#
+# The CodeBuild service role needs an EKS access entry (infra/iam-eks-access.tf)
+# scoped to this one namespace - it does NOT get cluster-admin.
+
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  install:
+    commands:
+      - echo "Installing kubectl..."
+      # Pinned, not "stable.txt" - keep this in sync with your EKS cluster's
+      # Kubernetes version (kubectl supports +/-1 minor version skew from the
+      # control plane). Bump deliberately when you bump the cluster version.
+      - KUBECTL_VERSION="v1.30.4"
+      - curl -sLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      - chmod +x ./kubectl && mv ./kubectl /usr/local/bin/kubectl
+      - kubectl version --client
+
+  pre_build:
+    commands:
+      - IMAGE_URI_FILE="$CODEBUILD_SRC_DIR_BuildOutput/image-uri.txt"
+      - |
+        if [ ! -f "$IMAGE_URI_FILE" ]; then
+          echo "ERROR: $IMAGE_URI_FILE not found - was the Build stage's output artifact wired up as this action's secondary source?"
+          exit 1
+        fi
+      - export IMAGE_URI="$(cat "$IMAGE_URI_FILE")"
+      - echo "Deploying image: $IMAGE_URI"
+      - echo "Configuring kubectl for cluster $EKS_CLUSTER_NAME in $AWS_DEFAULT_REGION..."
+      - aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_DEFAULT_REGION"
+      - echo "Confirming access to namespace $K8S_NAMESPACE..."
+      - kubectl get namespace "$K8S_NAMESPACE"
+
+  build:
+    commands:
+      - echo "Substituting image URI into the deployment manifest..."
+      - sed -i "s|IMAGE_URI_PLACEHOLDER|$IMAGE_URI|g" k8s/deployment.yaml
+      - grep -q "$IMAGE_URI" k8s/deployment.yaml || (echo "ERROR: substitution failed" && exit 1)
+      - echo "Applying manifests to namespace $K8S_NAMESPACE..."
+      - kubectl apply -n "$K8S_NAMESPACE" -f k8s/deployment.yaml
+      - kubectl apply -n "$K8S_NAMESPACE" -f k8s/service.yaml
+      - kubectl apply -n "$K8S_NAMESPACE" -f k8s/ingress.yaml
+
+  post_build:
+    commands:
+      - echo "Waiting for the rollout to finish (or roll back automatically on failure)..."
+      - kubectl rollout status deployment/sample-app -n "$K8S_NAMESPACE" --timeout=180s
+      - echo "Pods:"
+      - kubectl get pods -n "$K8S_NAMESPACE" -o wide
+      - echo "Ingress / ALB (DNS name can take a few minutes to appear on the very first deploy):"
+      - kubectl get ingress sample-app -n "$K8S_NAMESPACE"

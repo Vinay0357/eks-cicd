@@ -1,0 +1,42 @@
+# Requires the AWS Load Balancer Controller to already be running in the cluster
+# (installed by Terraform - see infra/alb-controller.tf). The controller watches
+# for Ingress objects with ingressClassName: alb and provisions/updates a real
+# ALB to match - nothing else needs to touch the AWS console.
+#
+# Subnets are NOT hardcoded here - the controller auto-discovers them by tag
+# (kubernetes.io/role/elb=1 on public subnets), which Terraform sets on the VPC
+# subnets it creates (see infra/vpc.tf). That's what makes this Ingress portable
+# across environments without editing it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sample-app
+  namespace: sample-app
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    # Every Ingress with the same group.name shares one ALB instead of each
+    # getting its own - irrelevant with a single app, but left in so adding a
+    # second app later doesn't require redoing this file.
+    alb.ingress.kubernetes.io/group.name: sample-app-group
+    # ---- to add HTTPS later ----
+    # alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:...:certificate/...
+    # alb.ingress.kubernetes.io/ssl-redirect: "443"
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sample-app
+                port:
+                  number: 80
