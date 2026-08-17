@@ -7,6 +7,11 @@
 resource "aws_ecr_repository" "app" {
   name                 = var.app_name
   image_tag_mutability = "IMMUTABLE"
+  # Without this, `terraform destroy` fails outright the moment this repo has
+  # ever had an image pushed to it (which it will, after one pipeline run) -
+  # force_delete deletes any remaining images along with the repo instead of
+  # erroring out and leaving you to empty it by hand first.
+  force_delete = true
 
   image_scanning_configuration {
     scan_on_push = true

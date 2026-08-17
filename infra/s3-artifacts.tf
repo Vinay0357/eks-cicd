@@ -4,6 +4,11 @@
 
 resource "aws_s3_bucket" "pipeline_artifacts" {
   bucket = "${local.name_prefix}-pipeline-artifacts-${data.aws_caller_identity.current.account_id}"
+  # Versioning is on below, so this bucket will always have noncurrent
+  # versions/objects in it after even one pipeline run. Without force_destroy,
+  # `terraform destroy` fails on a non-empty bucket instead of just deleting
+  # it - force_destroy empties it first automatically.
+  force_destroy = true
 
   tags = local.common_tags
 }

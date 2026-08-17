@@ -269,6 +269,12 @@ Ingresses against the node group/VPC teardown. Skipping this can leave an
 orphaned ALB nothing manages anymore, or make `terraform destroy` hang
 waiting on ENIs the ALB is still using inside the VPC it's trying to delete.
 
+The ECR repo (`ecr.tf`) and pipeline artifact S3 bucket (`s3-artifacts.tf`)
+both set `force_delete`/`force_destroy = true`, so `terraform destroy`
+removes them (and whatever images/artifacts are inside) in one pass instead
+of erroring out on a non-empty resource — the ALB is the only piece that
+needs the manual step above.
+
 ## Extending this
 
 - **HTTPS**: get an ACM certificate, uncomment the 3 lines at the bottom of `k8s/ingress.yaml`'s annotations, fill in the certificate ARN.
