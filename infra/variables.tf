@@ -148,6 +148,64 @@ variable "app_name" {
 }
 
 # ---------------------------------------------------------------------------
+# Monitoring - Prometheus + Grafana
+# ---------------------------------------------------------------------------
+
+variable "monitoring_namespace" {
+  description = "Kubernetes namespace Prometheus, Grafana, and kube-state-metrics are deployed into. Separate from k8s_namespace on purpose - monitoring is platform infra, not part of the app."
+  type        = string
+  default     = "monitoring"
+}
+
+variable "prometheus_image" {
+  description = "Prometheus container image."
+  type        = string
+  default     = "prom/prometheus:v2.54.1"
+}
+
+variable "prometheus_retention" {
+  description = "How long Prometheus keeps scraped data before dropping it. Data lives on an emptyDir (see monitoring-prometheus.tf), so it's also lost on pod restart regardless of this setting - see README for how to add persistent storage."
+  type        = string
+  default     = "15d"
+}
+
+variable "kube_state_metrics_image" {
+  description = "kube-state-metrics container image - turns Kubernetes object state (pod/deployment/node counts, restarts, etc) into Prometheus metrics."
+  type        = string
+  default     = "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.13.0"
+}
+
+variable "grafana_image" {
+  description = "Grafana container image."
+  type        = string
+  default     = "grafana/grafana:11.2.0"
+}
+
+variable "grafana_admin_username" {
+  description = "Grafana admin username. The password is auto-generated (see outputs.tf: grafana_admin_password) - never hardcoded here."
+  type        = string
+  default     = "admin"
+}
+
+variable "enable_grafana_ingress" {
+  description = "true = Grafana joins the app's existing ALB (same group.name as k8s/ingress.yaml, path /grafana) - no extra ALB, no meaningful extra cost. false = Grafana is only reachable via `kubectl port-forward` (see outputs.tf)."
+  type        = bool
+  default     = true
+}
+
+variable "grafana_domain" {
+  description = "Domain Grafana uses when building absolute URLs (OAuth callbacks, alert links, shared-dashboard links). Leave empty for the first apply - the ALB's DNS name doesn't exist yet. After apply, once the app's Ingress has created the ALB (see the get_alb_dns_name_command / grafana_url outputs), set this to that ALB hostname and re-apply for fully correct absolute links. The Grafana UI itself (browsing, navigation, API calls) works correctly either way - this only affects generated absolute links."
+  type        = string
+  default     = ""
+}
+
+variable "enable_prometheus_ingress" {
+  description = "true = Prometheus also joins the app's ALB at path /prometheus. Prometheus has NO built-in authentication, so this defaults to false - leave it off unless you've put something in front of it (e.g. restrict eks_endpoint_public_access_cidrs-style IP allow-listing at a WAF, or add real auth). kubectl port-forward is the safe default for reaching it."
+  type        = bool
+  default     = false
+}
+
+# ---------------------------------------------------------------------------
 # CI/CD - GitHub source
 # ---------------------------------------------------------------------------
 

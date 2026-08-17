@@ -6,15 +6,56 @@ Endpoints:
   GET /         human-readable page showing which build/version is currently serving
   GET /health   liveness/readiness probe target (used by the k8s Deployment + ALB target group)
   GET /version  same info as / but as JSON, handy for `curl`/CI checks
+  GET /metrics  Prometheus scrape target (see k8s/deployment.yaml's prometheus.io/scrape
+                 annotation and infra/monitoring-prometheus.tf's kubernetes-pods job -
+                 that's what picks this endpoint up automatically, no config on the
+                 Prometheus side needed per-app)
 """
 
 import os
 import socket
+import time
 from datetime import datetime, timezone
 
-from flask import Flask, jsonify
+from flask import Flask, Response, g, jsonify, request
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 app = Flask(__name__)
+
+# Request count and latency, labeled by path/method/status - the two metrics
+# almost every "is the app healthy" Grafana panel and alert ends up built on.
+# Cardinality is bounded on purpose: `request.path` is the route template
+# Flask matched (e.g. "/version"), never a raw URL with user-supplied IDs in
+# it, which is what keeps this safe to label by path at all.
+REQUEST_COUNT = Counter(
+    "app_http_requests_total",
+    "Total HTTP requests received",
+    ["method", "path", "status"],
+)
+REQUEST_LATENCY = Histogram(
+    "app_http_request_duration_seconds",
+    "HTTP request latency in seconds",
+    ["method", "path"],
+)
+
+
+@app.before_request
+def _start_timer():
+    g._start_time = time.perf_counter()
+
+
+@app.after_request
+def _record_metrics(response):
+    # Skip the metrics endpoint itself - scraping it shouldn't inflate its own counters.
+    if request.path != "/metrics":
+        duration = time.perf_counter() - g.get("_start_time", time.perf_counter())
+        # Use the matched route template, never the raw URL - an unmatched
+        # request (a 404 on some arbitrary path) would otherwise let a caller
+        # generate unbounded label cardinality just by hitting random URLs.
+        path = request.url_rule.rule if request.url_rule else "unmatched"
+        REQUEST_COUNT.labels(request.method, path, response.status_code).inc()
+        REQUEST_LATENCY.labels(request.method, path).observe(duration)
+    return response
 
 # Populated by the CI/CD pipeline at build time (see buildspec/buildspec-build.yml,
 # which passes --build-arg IMAGE_TAG=$CODEBUILD_RESOLVED_SOURCE_VERSION to `docker build`).
@@ -50,6 +91,11 @@ def version():
         pod=socket.gethostname(),
         server_time=datetime.now(timezone.utc).isoformat(),
     )
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
 
 
 if __name__ == "__main__":

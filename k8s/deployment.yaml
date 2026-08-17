@@ -20,6 +20,13 @@ spec:
     metadata:
       labels:
         app: sample-app
+      annotations:
+        # Picked up automatically by Prometheus's kubernetes-pods scrape job
+        # (see infra/monitoring-prometheus.tf) - no per-app Prometheus config
+        # needed, just these three annotations on any pod that wants to be scraped.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: sample-app
       containers:

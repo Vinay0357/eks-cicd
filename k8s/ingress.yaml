@@ -21,9 +21,15 @@ metadata:
     alb.ingress.kubernetes.io/healthy-threshold-count: "2"
     alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
     # Every Ingress with the same group.name shares one ALB instead of each
-    # getting its own - irrelevant with a single app, but left in so adding a
-    # second app later doesn't require redoing this file.
+    # getting its own. The monitoring stack's Grafana (/grafana) and, if
+    # enabled, Prometheus (/prometheus) Ingresses (see infra/monitoring-grafana.tf
+    # and infra/monitoring-prometheus.tf) join this same group.name so they
+    # reuse this ALB instead of provisioning their own.
     alb.ingress.kubernetes.io/group.name: sample-app-group
+    # This app's rule is just "/", which would otherwise swallow every path -
+    # a high order number means it's evaluated LAST, after Grafana (order 10)
+    # and Prometheus (order 20) get first look at more specific paths.
+    alb.ingress.kubernetes.io/group.order: "100"
     # ---- to add HTTPS later ----
     # alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
     # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:...:certificate/...

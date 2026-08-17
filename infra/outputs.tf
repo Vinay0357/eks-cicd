@@ -73,6 +73,66 @@ output "get_alb_dns_name_command" {
 }
 
 # ---------------------------------------------------------------------------
+# Monitoring - Prometheus + Grafana
+# ---------------------------------------------------------------------------
+
+output "monitoring_namespace" {
+  description = "Namespace holding Prometheus, Grafana, and kube-state-metrics."
+  value       = kubernetes_namespace.monitoring.metadata[0].name
+}
+
+output "prometheus_internal_url" {
+  description = "Prometheus's in-cluster DNS name - what Grafana's datasource, and any other in-cluster client, uses to reach it."
+  value       = "http://${kubernetes_service.prometheus.metadata[0].name}.${kubernetes_namespace.monitoring.metadata[0].name}.svc.cluster.local:9090"
+}
+
+output "prometheus_port_forward_command" {
+  description = "Run this, then open http://localhost:9090 - the reliable way to browse the full Prometheus UI regardless of enable_prometheus_ingress."
+  value       = "kubectl port-forward -n ${var.monitoring_namespace} svc/prometheus 9090:9090"
+}
+
+output "prometheus_url" {
+  description = "Only set if enable_prometheus_ingress = true. Prometheus has no built-in auth - see the enable_prometheus_ingress variable before turning this on."
+  value       = var.enable_prometheus_ingress ? "http://<alb-dns-name>/prometheus (run: terraform output -raw get_alb_dns_name_command | bash)" : "disabled - see prometheus_port_forward_command, or set enable_prometheus_ingress = true"
+}
+
+output "grafana_internal_url" {
+  description = "Grafana's in-cluster DNS name."
+  value       = "http://${kubernetes_service.grafana.metadata[0].name}.${kubernetes_namespace.monitoring.metadata[0].name}.svc.cluster.local:3000"
+}
+
+output "grafana_port_forward_command" {
+  description = "Run this, then open http://localhost:3000 - works regardless of enable_grafana_ingress."
+  value       = "kubectl port-forward -n ${var.monitoring_namespace} svc/grafana 3000:3000"
+}
+
+output "grafana_url" {
+  description = "Only set if enable_grafana_ingress = true (the default). Get the actual hostname with: terraform output -raw get_alb_dns_name_command | bash"
+  value       = var.enable_grafana_ingress ? "http://<alb-dns-name>/grafana (run: terraform output -raw get_alb_dns_name_command | bash to get <alb-dns-name>)" : "disabled - see grafana_port_forward_command, or set enable_grafana_ingress = true"
+}
+
+output "grafana_admin_username" {
+  description = "Grafana login username."
+  value       = var.grafana_admin_username
+}
+
+output "grafana_admin_password" {
+  description = "Grafana login password - auto-generated, never hardcoded. Marked sensitive so it doesn't print by default; reveal it with: terraform output -raw grafana_admin_password. It's also always retrievable straight from the cluster (bypassing Terraform state entirely) with: kubectl get secret grafana-admin -n monitoring -o jsonpath='{.data.admin-password}' | base64 -d"
+  value       = random_password.grafana_admin.result
+  sensitive   = true
+}
+
+output "grafana_get_password_kubectl_command" {
+  description = "Same password as grafana_admin_password, fetched directly from the cluster instead of Terraform state/output - handy if someone other than whoever ran `terraform apply` needs it."
+  value       = "kubectl get secret grafana-admin -n ${var.monitoring_namespace} -o jsonpath='{.data.admin-password}' | base64 -d && echo"
+}
+
+output "dashboards_provisioned" {
+  description = "What's already in Grafana after apply, no manual setup - a Prometheus datasource plus one starter dashboard covering pod CPU/memory/restarts and the app's own request rate + p95 latency."
+  value       = "Prometheus datasource (auto) + \"Sample App - Cluster & Request Overview\" dashboard (auto) - see infra/monitoring/grafana-dashboard.json.tpl"
+}
+
+# ---------------------------------------------------------------------------
 # CI/CD
 # ---------------------------------------------------------------------------
 
