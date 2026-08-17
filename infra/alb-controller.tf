@@ -21,6 +21,15 @@ locals {
   alb_controller_manifest  = "v2_9_0_full.yaml"
   alb_controller_sa_name   = "aws-load-balancer-controller"
   alb_controller_namespace = "kube-system"
+
+  # On Windows, plain "bash" can resolve to C:\Windows\System32\bash.exe -
+  # the WSL launcher stub, not a real shell - which fails outright if no WSL
+  # distro is installed, regardless of IAM/kubectl/cluster state. If Git for
+  # Windows is installed at its default path, use its bash.exe explicitly;
+  # otherwise fall back to plain "bash" (correct as-is on macOS/Linux, or on
+  # Windows with Git installed somewhere else - see README prerequisites).
+  git_bash_path    = "C:/Program Files/Git/bin/bash.exe"
+  local_exec_shell = fileexists(local.git_bash_path) ? [local.git_bash_path, "-c"] : ["bash", "-c"]
 }
 
 data "aws_iam_policy_document" "alb_controller_assume_role" {
@@ -72,7 +81,7 @@ resource "null_resource" "alb_controller_install" {
   }
 
   provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
+    interpreter = local.local_exec_shell
     command     = <<-EOT
       set -euo pipefail
 
