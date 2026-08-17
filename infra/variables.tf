@@ -74,9 +74,9 @@ variable "single_nat_gateway" {
 # ---------------------------------------------------------------------------
 
 variable "eks_cluster_version" {
-  description = "Kubernetes version for the EKS control plane."
+  description = "Kubernetes version for the EKS control plane. AWS periodically stops publishing node group AMIs for older versions (e.g. 1.30 started failing node group creation with \"Requested AMI for this version 1.30 is not supported\") - if apply fails with that error, bump this to whatever version the error message suggests. Keep buildspec/buildspec-deploy.yml's KUBECTL_VERSION within +/-1 minor version of whatever you set here."
   type        = string
-  default     = "1.30"
+  default     = "1.34"
 }
 
 variable "eks_endpoint_public_access" {
