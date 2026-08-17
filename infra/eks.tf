@@ -73,12 +73,6 @@ resource "aws_eks_cluster" "this" {
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
 }
 
-# Short-lived auth token used by the `kubernetes` provider (see providers.tf) -
-# regenerated every `terraform apply`/`plan`, never stored anywhere.
-data "aws_eks_cluster_auth" "this" {
-  name = aws_eks_cluster.this.name
-}
-
 # ---------------------------------------------------------------------------
 # OIDC provider - required for IRSA. Every pod-level IAM role in this project
 # (the ALB controller's, and any future one for the app itself) trusts this.
